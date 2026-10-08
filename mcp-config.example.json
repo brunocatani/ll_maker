@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "ll_maker": {
+      "command": "python",
+      "args": ["-B", "F:/fo4dev/personal_devtools/ll_maker/mcp_bridge.py"]
+    }
+  }
+}

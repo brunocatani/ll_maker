@@ -1,0 +1,2 @@
+# Only the optional MCP bridge uses a third-party package.
+mcp==1.26.0
