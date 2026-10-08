@@ -1,97 +1,64 @@
-LL MAKER — DISTRIBUTION WORKSHOP
+LL MAKER
 
-RUN THROUGH MOD ORGANIZER 2
-  Binary:    F:\fo4dev\personal_devtools\ll_maker\build\LLMaker.exe
-  Arguments: --instance D:\FO4
-  Start in:  F:\fo4dev\personal_devtools\ll_maker
+Launch build\LLMaker.exe from MO2. No arguments are required.
+The launching MO2 instance and selected profile are detected automatically.
+Loading starts immediately. There is no source picker or offline mode.
 
-Add this executable to MO2's executable dropdown, select your profile, and Run.
-The browser is the interface; the Python process launched through MO2 reads the
-virtual Data directory. Keep the process open. Stop app ends it deliberately.
-Closing a browser tab does not stop the application.
+APPLICATION LIFETIME
+LLMaker.exe is a native C++ Qt Widgets application, not a web view.
+It starts one owned Python parser process with redirected stdin/stdout.
+Closing the application cancels loading and stops the parser. A Windows job
+also terminates the parser if the application crashes. There is no HTTP server,
+TCP listener, scheduled task, persistent service or browser dependency.
+Launching again activates the existing window instead of starting another
+parser. To use another MO2 instance, close the current LL Maker window first.
 
-For a different MO2 instance, register the same executable in that instance
-and change --instance to its portable instance directory. Leave Profile blank
-to use that instance's selected profile. Relaunch after switching MO2 profiles.
+INTERFACE
+Weapons: find a weapon by name, editor ID, plugin or stable record identity.
+Leveled lists: find and edit lists. Entries controls levels, quantities,
+chance-none and selection flags. Used by follows static inventory references.
+Overrides shows the contributing plugin versions. Scripts shows related
+weapon/list properties on the same script instance.
+Patch: inspect the winning source beside applied changes and export an ESP.
+Plugins: inspect loaded files and coverage limitations.
 
-BUILD / DEVELOPMENT
-  powershell -NoProfile -ExecutionPolicy Bypass -File .\Build-Launcher.ps1
-  python -B -m unittest discover -s tests -v
-  .\LLMaker.cmd --instance D:\FO4
-
-The application uses Python 3.11+ standard libraries. The launcher uses the
-Windows .NET Framework compiler already installed. Build-Launcher.ps1 records
-the installed Python executable's path beside the launcher.
-All generated output and task-controlled temporary files stay in this project.
-
-READ THE FOUR PAGES
-  1. Source & coverage: select instance/profile, scan and inspect resolved files.
-     Virtual mode requires MO2 injection. Explicit offline mode resolves loose
-     plugin files using modlist priority for inspection/drafts only, not export.
-     It cannot reproduce arbitrary MO2 plugin mappings or root-builder behavior.
-  2. Weapon explorer: find a weapon by name, editor ID, plugin, or stable FormID.
-     Follow upstream lists, inventories, outfits, actors and template links.
-     Script contexts show weapon/list properties on the same script instance.
-     They are leads for investigation, not verified script behavior.
-  3. Lists & rules: inspect the complete override chain, edit entries, levels,
-     quantities, chance-none and list flags, or restore a version's entries.
-     Apply to draft shares the edit with the app and MCP. Undo reverses it.
-     Quantity is not selection weight. Duplicate entries can weight a pool,
-     but nested lists and Use All mean there is no universal spawn percentage.
-  4. Preview & export: review exact before/after records and required masters.
-     Export writes a full ESP into this profile's workspace output folder.
-     Original plugins and MO2 enablement/load order are never changed.
-
-SAVE / REOPEN
-Drafts live under workspace/projects/<readable-instance>/<profile>/project.json.
-Save draft persists applied edits. A scan never silently resumes old rules.
-After scanning, use Load draft and review it against the current source.
-Save/discard the active draft before switching sources. The prior generated
-LL Maker plugin is excluded when scanning to prevent self-merging.
-If another plugin depends on that generated patch, scanning reports the
-dependency instead of silently excluding part of the load order.
+Apply changes the shared draft. Save persists it; Load restores it after loading
+the source. Undo reverses an applied change. Unapplied edits are local to the
+record editor. Closing with unsaved edits asks before discarding them.
+Refresh reloads the same launching MO2 context; it does not select another one.
 
 OUTPUT
+workspace/projects/<instance>/<profile>/project.json
 workspace/projects/<instance>/<profile>/output/LLMaker_Distribution.esp
 workspace/projects/<instance>/<profile>/output/changes.json
 
-Install an exported ESP in a dedicated MO2 mod and place it after the plugins
-whose lists it reconciles. Do not install multiple profile outputs together:
-they intentionally use the same patch filename. Test with appropriate fresh
-inventory generation. Static patch validation does not prove save behavior.
+Export writes only changed existing LVLI records. Install the ESP in a separate
+MO2 mod and place it after the plugins whose list overrides it reconciles.
+The application does not change source mods or MO2 activation/load order.
+Its earlier generated patch is excluded from the input baseline.
 
-MCP / SHARED FEEDBACK
-The optional bridge needs the mcp package (requirements-mcp.txt). The application
-itself does not. A running session creates workspace/sessions/<pid>.json with
-its local endpoint and token. Treat this file as local session access data.
+LIMITS
+Static list and inventory references are indexed. Script property relationships
+are evidence to investigate, not proof of injection. The tool does not rewrite
+injectors, create separate faction lists, redirect NPC/container records, or
+simulate live saves. Localized display strings use editor IDs when unavailable.
+Quantity is not selection weight. Duplicating an entry can weight a pool, but
+nested lists and Use All do not have a universal world-spawn percentage.
 
-  python -B mcp_bridge.py
+OPTIONAL MCP
+python -B mcp_bridge.py
+Requires the version in requirements-mcp.txt. The app does not need this package.
+The MCP client owns the bridge, which connects to the open window through an
+authenticated Windows named pipe. It does not start an application or server.
+Closing LL Maker closes the pipe; the bridge then reports that the app is closed.
+The current session file is under workspace/sessions and is removed on close.
+Multiple native application instances are prevented. After an app restart,
+connect_session can explicitly reconnect an existing MCP bridge.
+The example client configuration is in mcp-config.example.json. Global Codex
+configuration is not modified by this project.
 
-With one live application the bridge connects to it automatically. With multiple
-sessions use list_sessions and connect_session(pid), or start the bridge with
---session workspace/sessions/<pid>.json. Once connected, a closed session never
-silently switches to another. mcp-config.example.json supplies a stdio example.
-
-Configure this command as a stdio MCP server in your client, using absolute
-paths. Multiple-profile session selection is explicit.
-The tools inspect/search, edit a list draft, preview, save, undo, and export.
-status returns the current revision. Edits require that revision; an outdated
-edit cannot overwrite a concurrent UI change. UI updates use a local event
-stream, with no scheduled jobs or background chat polling.
-The bridge has been implemented, but this repository does not modify your
-global Codex configuration or register a connector automatically.
-
-CURRENT COVERAGE AND LIMITS
-Static LVLI/LVLN, NPC inventories, outfit references, conditional template links,
-containers and main VMAD object properties are indexed. The UI bounds long
-paths and explicitly labels truncated results. Localized display strings are
-not extracted from archives; editor IDs provide readable fallback names.
-No arbitrary script execution/decompilation, runtime injector suppression,
-quest aliases, placed references, faction/vendor conditions, attachment rollout
-or live-save simulation. A static ESP does not cancel runtime AddForm calls.
-The writer only overrides existing LVLI records. It preserves/remaps known
-fields and ownership data, rejects unsupported records and recursive draft
-lists, and reopens output before replacing a prior export. It does not create
-new per-faction lists or redirect NPC/container records in this version.
-An empty list or Use All can materially alter gameplay; inspect deliberately.
-No claims of FO4VR in-game behavior are made from an offline scan or parser test.
+DEVELOPMENT
+Build: powershell -NoProfile -ExecutionPolicy Bypass -File .\Build.ps1
+Tests: python -B -m unittest discover -s tests -v
+Uses the installed MSYS2 Qt 6 toolchain and installed Python. Runtime libraries
+are copied into build. Generated files and temporary output stay in this project.

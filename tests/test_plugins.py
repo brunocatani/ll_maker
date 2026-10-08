@@ -139,7 +139,7 @@ class PluginTests(unittest.TestCase):
 
     def engine(self):
         e=Engine(self.folder/'workspace');e.winners=self.winners;e.histories=self.histories
-        e.status['phase']='ready';e.context={'instance':'D:/Test','profile':'A','order':self.order,'mode':'offline'}
+        e.status['phase']='ready';e.context={'instance':'D:/Test','profile':'A','order':self.order}
         return e
 
     def test_cycles_rejected_without_changing_draft(self):
@@ -147,10 +147,9 @@ class PluginTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'cycle'):e.set_rule(self.list.key,rule)
         self.assertEqual(e.rules,{})
 
-    def test_undo_save_load_and_offline_export_guard(self):
+    def test_undo_save_load(self):
         e=self.engine();self.rule['chance']=10;e.set_rule(self.list.key,self.rule);e.save();e.discard();e.load()
         self.assertIn(self.list.key,e.rules)
-        with self.assertRaisesRegex(ValueError,'Offline'):e.export(e.revision)
         e.undo_rule();self.assertEqual(e.rules,{})
 
     def test_level_preview_respects_highest_vs_all_eligible(self):
@@ -160,7 +159,7 @@ class PluginTests(unittest.TestCase):
         rule['flags']=1;e.set_rule(self.list.key,rule)
         self.assertEqual(len(e.eligibility(self.list.key,30)['entries']),2)
 
-    def test_profile_priority_and_disabled_plugins(self):
+    def test_virtual_profile_uses_only_enabled_plugins(self):
         root=self.folder/'MO2';profile=root/'profiles'/'Test';profile.mkdir(parents=True)
         data=root/'Game'/'Data';data.mkdir(parents=True)
         (root/'ModOrganizer.ini').write_text('[General]\nselected_profile=@ByteArray(Test)\ngamePath='+str(data.parent)+'\n')
@@ -170,16 +169,19 @@ class PluginTests(unittest.TestCase):
         for name in ['Fallout4.esm','Fallout4_VR.esm','Weapon.esp','Disabled.esp']:(data/name).write_bytes(b'base')
         for name in ['High','Low']:
             folder=root/'mods'/name;folder.mkdir(parents=True);(folder/'Weapon.esp').write_bytes(name.encode())
-        context=resolve_profile(root,mode='offline')
-        self.assertEqual(context['files']['weapon.esp'].parent.name,'High')
+        with patch('llmaker.engine.injected_module',return_value=Path('D:/MO2/usvfs_x64.dll')):
+            context=resolve_profile(root)
+        self.assertEqual(context['files']['weapon.esp'].parent,data)
         self.assertNotIn('Disabled.esp',context['order'])
+        with patch('llmaker.engine.injected_module',return_value=None):
+            with self.assertRaisesRegex(ValueError,'Launch LL Maker'):resolve_profile(root)
 
     def test_export_readback_and_changed_source_protection(self):
         e=self.engine()
         files={}
         for name,records,masters in [('Fallout4.esm',[self.base_weapon],[]),('Weapon.esp',[self.weapon],['Fallout4.esm']),('Override.esp',[self.list],self.list.masters)]:
             path=self.folder/name;path.write_bytes(wrap(records,masters));files[name.lower()]=path
-        e.context.update(mode='virtual',excluded=[],files=files)
+        e.context.update(excluded=[],files=files)
         self.rule['chance']=20;e.set_rule(self.list.key,self.rule)
         with patch('llmaker.engine.resolve_profile',return_value=e.context):
             result=e.export(e.revision)

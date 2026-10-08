@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import configparser
 import copy
-import ctypes
 import json
 import os
 import re
@@ -11,6 +10,7 @@ from collections import Counter, defaultdict, deque
 from pathlib import Path
 
 from .plugins import read_plugin, vmad_objects, build_patch, u32, text
+from .mo2 import injected_module
 
 
 def lines(path):
@@ -30,7 +30,7 @@ def leaf(value):
     return value
 
 
-def resolve_profile(instance, profile='', mode='virtual'):
+def resolve_profile(instance, profile=''):
     instance = Path(instance).resolve()
     cfg = configparser.ConfigParser(interpolation=None, strict=False)
     cfg.read(instance / 'ModOrganizer.ini', encoding='utf-8-sig')
@@ -52,33 +52,20 @@ def resolve_profile(instance, profile='', mode='virtual'):
         raise ValueError('Enabled plugins and loadorder.txt disagree, or contain duplicates')
     if [s.lower() for s in order if s.lower() in {p.lower() for p in active_order}] != [s.lower() for s in active_order]:
         raise ValueError('Plugin ordering disagrees between plugins.txt and loadorder.txt')
-    injected = bool(os.name == 'nt' and ctypes.windll.kernel32.GetModuleHandleW('usvfs_x64.dll'))
-    if mode not in ('virtual', 'offline'):
-        raise ValueError('Source mode must be virtual or offline')
-    if mode == 'virtual' and not injected:
-        raise ValueError('Launch LL Maker through MO2 for the virtual Data view, or explicitly select Offline profile inspection')
+    if injected_module() is None:
+        raise ValueError('Launch LL Maker from Mod Organizer 2.')
     selected = setting('General', 'selected_profile')
-    if mode == 'virtual' and profile != selected:
+    if profile != selected:
         raise ValueError('The inherited MO2 Data view belongs to the selected profile. Switch profile in MO2 and relaunch.')
-    roots = [data]
-    if mode == 'offline':
-        mods = folder('mod_directory', instance / 'mods')
-        enabled_mods = [leaf(s[1:]) for s in lines(profile_path / 'modlist.txt') if s.startswith('+')]
-        # MO2 writes modlist.txt in descending priority; apply low to high.
-        roots += [mods / name for name in reversed(enabled_mods)]
-        roots += [folder('overwrite_directory', instance / 'overwrite')]
     resolved = {}
-    for root in roots:
-        if root.is_dir():
-            for path in root.iterdir():
-                if path.is_file() and path.name.lower() in active:
-                    resolved[path.name.lower()] = path
+    for path in data.iterdir():
+        if path.is_file() and path.name.lower() in active:
+            resolved[path.name.lower()] = path
     missing = [p for p in order if p.lower() not in resolved]
     if missing:
         raise ValueError('Enabled plugin files are missing: ' + ', '.join(missing))
     return {'instance': str(instance), 'profile': profile, 'profile_path': str(profile_path),
-            'data': str(data), 'mode': mode, 'virtual': injected, 'order': order,
-            'files': resolved, 'roots': roots}
+            'data': str(data), 'virtual': True, 'order': order, 'files': resolved}
 
 
 def atomic_json(path, value):
@@ -100,7 +87,7 @@ class Engine:
         self.lock = threading.RLock()
         self.cancel = threading.Event()
         self.worker = None
-        self.status = {'phase': 'idle', 'message': 'Choose an MO2 source to begin.', 'done': 0, 'total': 0}
+        self.status = {'phase': 'idle', 'message': 'Loading MO2 profile…', 'done': 0, 'total': 0}
         self.context = None
         self.histories = {}
         self.winners = {}
@@ -112,14 +99,14 @@ class Engine:
         self.undo = []
         self.revision = 0
         self.events = []
-        self.listeners = set()
+        self.on_change = None
         self.last_export = None
 
     def notify(self, message):
         self.revision += 1
         self.events = (self.events + [{'revision': self.revision, 'message': message}])[-60:]
-        for event in list(self.listeners):
-            event.set()
+        if self.on_change:
+            self.on_change(self.summary())
 
     def require_ready(self):
         if self.status['phase'] != 'ready':
@@ -140,7 +127,7 @@ class Engine:
 
     def _scan(self, args):
         try:
-            context = resolve_profile(args['instance'], args.get('profile', ''), args.get('mode', 'virtual'))
+            context = resolve_profile(args['instance'])
             histories, winners, plugins, issues, excluded = defaultdict(list), {}, [], [], set()
             loaded = set()
             for i, name in enumerate(context['order']):
@@ -416,9 +403,7 @@ class Engine:
                 raise ValueError('The draft changed after preview. Open Preview again before exporting.')
             if not self.rules:
                 raise ValueError('No list changes to export')
-            if self.context['mode'] != 'virtual':
-                raise ValueError('Offline mode is inspection/draft only. Relaunch through MO2 and review the saved draft before export.')
-            current = resolve_profile(self.context['instance'], self.context['profile'], 'virtual')
+            current = resolve_profile(self.context['instance'], self.context['profile'])
             current_order = [p for p in current['order'] if p.lower() not in self.context['excluded']]
             if current_order != self.context['order']:
                 raise ValueError('Enabled plugin order changed. Rescan and review the draft.')
